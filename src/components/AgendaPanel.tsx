@@ -2,7 +2,8 @@
 
 import AutosizeTextarea from "@/components/AutosizeTextarea";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { IconCheck, IconChevronDown, IconPlus, IconSortAscending, IconSortDescending, IconX } from "@tabler/icons-react";
+import { IconCalendar, IconCheck, IconChevronDown, IconPlus, IconSortAscending, IconSortDescending, IconX } from "@tabler/icons-react";
+import AgendaCalendar, { sameLocalDay } from "@/components/AgendaCalendar";
 import DateTimeInput from "@/components/DateTimeInput";
 import Sheet from "@/components/Sheet";
 import RefreshButton from "@/components/RefreshButton";
@@ -270,6 +271,11 @@ export default function AgendaPanel({
   const [recur, setRecur] = useState<Recurrence | null>(null);
   const [showDone, setShowDone] = useState(false);
   const [sortAsc, setSortAsc] = useState(true);
+  // Filtre calendrier : un jour sélectionné ne montre que les prophéties de
+  // ce jour (listes à venir ET passées). Persiste quand le calendrier est
+  // refermé — le bouton 📅 reste surligné tant que le filtre est actif.
+  const [calOpen, setCalOpen] = useState(false);
+  const [filterDate, setFilterDate] = useState<Date | null>(null);
   // Horloge locale, seulement quand le panneau est ouvert : rafraîchie DÈS
   // l'ouverture (le panneau reste monté des heures — sinon les prophéties
   // devenues passées n'étaient pas en rouge pendant 30 s), puis toutes les 30 s.
@@ -288,10 +294,11 @@ export default function AgendaPanel({
   // ne propose plus « hier ».
   const min = useMemo(() => startOfDay(now), [now]);
 
+  const inFilter = (ev: AgendaEvent) => !filterDate || sameLocalDay(new Date(ev.due_at), filterDate);
   const upcoming = events
-    .filter((e) => !e.done)
+    .filter((e) => !e.done && inFilter(e))
     .sort((a, b) => (+new Date(a.due_at) - +new Date(b.due_at)) * (sortAsc ? 1 : -1));
-  const done = events.filter((e) => e.done).sort((a, b) => +new Date(b.due_at) - +new Date(a.due_at));
+  const done = events.filter((e) => e.done && inFilter(e)).sort((a, b) => +new Date(b.due_at) - +new Date(a.due_at));
 
   function submit() {
     const t = text.trim();
@@ -310,6 +317,13 @@ export default function AgendaPanel({
         <div className="font-pixel text-[9px] text-[var(--gold-bright)]">🔮 PROPHÉTIES ({upcoming.length})</div>
         <div className="flex items-center gap-1.5">
           <button
+            className={`btn-pixel ghost !px-2 ${filterDate ? "text-[var(--gold-bright)]" : ""}`}
+            onClick={() => setCalOpen((v) => !v)}
+            title={filterDate ? "Calendrier — filtre actif" : "Calendrier"}
+          >
+            <IconCalendar size={18} />
+          </button>
+          <button
             className="btn-pixel ghost !px-2"
             onClick={() => setSortAsc((v) => !v)}
             title={sortAsc ? "Du plus proche au plus lointain" : "Du plus lointain au plus proche"}
@@ -320,6 +334,20 @@ export default function AgendaPanel({
           <button className="btn-pixel ghost !px-2" onClick={onClose}><IconX size={18} /></button>
         </div>
       </div>
+
+      {calOpen && (
+        <AgendaCalendar events={events} selected={filterDate} onSelect={setFilterDate} now={now} />
+      )}
+      {filterDate && (
+        <div className="flex items-center justify-between">
+          <span className="font-pixel text-[7px] text-[var(--gold-bright)]">
+            📅 {filterDate.toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short" }).toUpperCase()}
+          </span>
+          <button className="btn-pixel ghost !px-2 font-pixel text-[7px]" onClick={() => setFilterDate(null)}>
+            ✕ TOUT VOIR
+          </button>
+        </div>
+      )}
 
       <div className="flex flex-col gap-2">
         <AutosizeTextarea
@@ -365,7 +393,9 @@ export default function AgendaPanel({
         <ReminderHint when={when} remind={remind} />
       </div>
 
-      {upcoming.length === 0 && <div className="opacity-60">Aucune prophétie à venir.</div>}
+      {upcoming.length === 0 && (
+        <div className="opacity-60">{filterDate ? "Aucune prophétie ce jour-là." : "Aucune prophétie à venir."}</div>
+      )}
       <div className="flex flex-col gap-1.5">
         {upcoming.map((ev) => (
           <AgendaRow key={ev.id} ev={ev} now={now} busy={busy} min={min} onDone={onDone} onUndone={onUndone} onDelete={onDelete} onUpdate={onUpdate} onSchedule={onSchedule} />
