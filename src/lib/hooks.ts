@@ -197,6 +197,10 @@ export function useOfflineSync(applySnapshot: (s: Snapshot) => void, onAuthLost:
   const [serverDown, setServerDown] = useState(false);
   const [pending, setPending] = useState(0);
   const [loading, setLoading] = useState(true);
+  // ms epoch du dernier refresh réussi — l'indicateur « MAJ » du header.
+  // Restauré depuis le snapshot hors-ligne pour refléter l'âge réel des
+  // données affichées (pas l'heure de re-lecture du cache).
+  const [fetchedAt, setFetchedAt] = useState<number | null>(null);
 
   // Incrémenté à chaque mutation locale : si une mutation arrive pendant
   // qu'un refresh est en vol, sa réponse est périmée → on la jette.
@@ -241,13 +245,18 @@ export function useOfflineSync(applySnapshot: (s: Snapshot) => void, onAuthLost:
       if (v !== dataVersion.current) return;
       const snap = buildSnapshot(ov, tk, nt, ag, io);
       applySnapshot(snap);
-      saveSnapshot(completeSnapshot(snap, loadSnapshot<Snapshot>()));
+      const now = Date.now();
+      setFetchedAt(now);
+      saveSnapshot({ ...completeSnapshot(snap, loadSnapshot<Snapshot>()), fetchedAt: now });
       setOffline(false);
       setServerDown(false);
     } catch {
       if (v !== dataVersion.current) return;
       const s = loadSnapshot<Snapshot>();
-      if (s) applySnapshot(s);
+      if (s) {
+        applySnapshot(s);
+        setFetchedAt(s.fetchedAt ?? null);
+      }
       if (networkDown) setOffline(true);
       else setServerDown(true);
     } finally {
@@ -322,6 +331,7 @@ export function useOfflineSync(applySnapshot: (s: Snapshot) => void, onAuthLost:
       const s = loadSnapshot<Snapshot>();
       if (s) {
         applySnapshot(s);
+        setFetchedAt(s.fetchedAt ?? null);
         setPending(pendingOps().length);
         setLoading(false);
       }
@@ -330,7 +340,7 @@ export function useOfflineSync(applySnapshot: (s: Snapshot) => void, onAuthLost:
     return () => clearTimeout(id);
   }, [refresh, applySnapshot]);
 
-  return { mutate, refresh, pending, offline, serverDown, loading, setPaused };
+  return { mutate, refresh, pending, offline, serverDown, loading, setPaused, fetchedAt };
 }
 
 // ---------- Instance unique (onglets + fenêtres d'app) ----------

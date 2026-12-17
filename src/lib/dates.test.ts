@@ -3,6 +3,7 @@ import {
   ceilToQuarter,
   dayStart,
   nextOccurrence,
+  fmtMaj,
   fmtShort,
   fmtWhen,
   isOverdue,
@@ -264,5 +265,26 @@ describe("startOfDayParis — minuit Paris en instant UTC", () => {
     // 2026-07-15 12:00 UTC = 14:00 Paris
     const d = startOfDayParis(Date.parse("2026-07-15T12:00:00.000Z"));
     expect(d.toISOString()).toBe("2026-07-14T22:00:00.000Z");
+  });
+});
+
+describe("fmtMaj — indicateur de fraîcheur du header", () => {
+  it("même jour : heure seule", () => {
+    // ts et now construits en heure locale du même jour.
+    const ts = new Date(2026, 11, 17, 14, 32).getTime();
+    const now = new Date(2026, 11, 17, 16, 5).getTime();
+    expect(fmtMaj(ts, now)).toBe("MAJ 14:32");
+  });
+
+  it("jour différent : préfixe JJ/MM", () => {
+    const ts = new Date(2026, 11, 15, 9, 5).getTime();
+    const now = new Date(2026, 11, 17, 9, 5).getTime();
+    expect(fmtMaj(ts, now)).toBe("MAJ 15/12 09:05");
+  });
+
+  it("heures/minutes paddées sur 2 chiffres", () => {
+    const ts = new Date(2026, 0, 3, 8, 4).getTime();
+    const now = new Date(2026, 0, 3, 8, 4).getTime();
+    expect(fmtMaj(ts, now)).toBe("MAJ 08:04");
   });
 });

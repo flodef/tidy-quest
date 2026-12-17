@@ -16,7 +16,7 @@ import DraftCard from "@/components/DraftCard";
 import ItemRow from "@/components/ItemRow";
 import AutosizeTextarea from "@/components/AutosizeTextarea";
 import SwipeRow from "@/components/SwipeRow";
-import { dayStart, fmtWhen, isOverdue } from "@/lib/dates";
+import { dayStart, fmtMaj, fmtWhen, isOverdue } from "@/lib/dates";
 import SortableList from "@/components/SortableList";
 import Sheet from "@/components/Sheet";
 import Victory from "@/components/Victory";
@@ -152,7 +152,14 @@ export default function Game() {
   }, [setTasks, setNotes, setAgenda]);
 
   const onAuthLost = useCallback(() => router.replace("/login"), [router]);
-  const { mutate, refresh, pending, offline, serverDown, loading, setPaused } = useOfflineSync(applySnapshot, onAuthLost);
+  const { mutate, refresh, pending, offline, serverDown, loading, setPaused, fetchedAt } = useOfflineSync(applySnapshot, onAuthLost);
+  // Horloge 30 s pour l'indicateur de fraîcheur : sa couleur (frais vs
+  // périmé) doit vieillir même sans interaction avec l'app.
+  const [tickNow, setTickNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setTickNow(Date.now()), 30_000);
+    return () => clearInterval(t);
+  }, []);
   useEffect(() => {
     mutateRef.current = mutate;
   }, [mutate]);
@@ -579,6 +586,18 @@ export default function Game() {
         <header className="flex items-center justify-between">
           <h1 className="font-pixel text-[var(--gold-bright)] text-xs">TIDY QUEST</h1>
           <div className="flex gap-2 items-center">
+            {/* Âge des données affichées : discret quand frais (< 5 min et
+                connecté), doré quand périmé — le savoir surtout hors-ligne. */}
+            {fetchedAt !== null && (
+              <span
+                className={`font-pixel text-[7px] flex items-center gap-1 ${
+                  tickNow - fetchedAt < 5 * 60_000 && !offline && !serverDown ? "opacity-40" : "text-[var(--gold)]"
+                }`}
+                title={`Données du ${new Date(fetchedAt).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" })} — ⟳ pour rafraîchir`}
+              >
+                {fmtMaj(fetchedAt, tickNow)}
+              </span>
+            )}
             {(offline || pending > 0) && (
               <span className="font-pixel text-[7px] text-[var(--gold-bright)] flex items-center gap-1" title={pending > 0 ? `${pending} modif(s) en attente` : "Hors-ligne"}>
                 <IconWifiOff size={14} /> {pending > 0 ? `HORS-LIGNE (${pending})` : "HORS-LIGNE"}

@@ -15,6 +15,18 @@ export function fmtShort(d: string | Date | null | undefined): string {
     : `${dt.toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit" })} ${hm}`;
 }
 
+/** "MAJ 14:32" — horodatage de fraîcheur des données (header) ; préfixé
+ *  du jour "MAJ 17/12 14:32" si les données ne datent pas d'aujourd'hui. */
+export function fmtMaj(ts: number, now: number = Date.now()): string {
+  const d = new Date(ts);
+  const n = new Date(now);
+  const hm = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  if (d.getFullYear() === n.getFullYear() && d.getMonth() === n.getMonth() && d.getDate() === n.getDate()) {
+    return `MAJ ${hm}`;
+  }
+  return `MAJ ${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")} ${hm}`;
+}
+
 /** "mar. 07 oct. à 14:32" — pour les prophéties. */
 export function fmtWhen(iso: string, now = Date.now()): string {
   const d = new Date(iso);

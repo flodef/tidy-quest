@@ -14,6 +14,8 @@ export interface Snapshot {
   agenda?: AgendaEvent[];
   /** undefined = l'appel a échoué → garder l'ordre déjà affiché. */
   inboxOrder?: Record<string, number[]>;
+  /** ms epoch du dernier fetch réussi — affiché « MAJ HH:MM » dans le header. */
+  fetchedAt?: number;
 }
 
 type Overview = { accounts?: OverviewAccount[]; muted?: MutedEntry[] };
