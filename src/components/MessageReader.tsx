@@ -9,6 +9,7 @@ import type { Draft, DraftBody, MsgBody } from "@/lib/types";
 /** Overlay de lecture d'une missive reçue (INBOX). */
 export function MessageReader({
   msg,
+  sent,
   ctx,
   improveText,
   busy,
@@ -18,6 +19,8 @@ export function MessageReader({
   onGenerate,
 }: {
   msg: MsgBody;
+  /** Missive ENVOYÉE : lecture seule (pas de forge/reforge), en-tête « À ». */
+  sent?: boolean;
   ctx: Draft | null;
   improveText: string | null;
   busy: boolean;
@@ -30,7 +33,11 @@ export function MessageReader({
   return (
     <div className="fixed inset-0 z-40 bg-black/80 flex items-center justify-center p-4" {...backdrop}>
       <div className="card-parchment max-w-md w-full max-h-[80dvh] overflow-y-auto p-5" onClick={(e) => e.stopPropagation()}>
-        <div className="font-pixel text-[8px] text-[#8a6d3b] mb-1 break-all">DE : {msg.from}</div>
+        {sent ? (
+          <div className="font-pixel text-[8px] text-[#8a6d3b] mb-1 break-all">À : {msg.to}</div>
+        ) : (
+          <div className="font-pixel text-[8px] text-[#8a6d3b] mb-1 break-all">DE : {msg.from}</div>
+        )}
         <div className="font-pixel text-[8px] text-[#8a6d3b] mb-3 break-words">SUJET : {msg.subject}</div>
         {msg.html ? <EmailBody html={msg.html} htmlNoImg={msg.htmlNoImg} /> : <pre className="whitespace-pre-wrap text-lg leading-snug">{msg.text ?? "(vide)"}</pre>}
         {msg.attachments && msg.attachments.length > 0 && (
@@ -38,7 +45,7 @@ export function MessageReader({
             {msg.attachments.map((a) => (
               <a
                 key={a.index}
-                href={`/api/message?account=${encodeURIComponent(msg.account)}&uid=${msg.uid}&part=${a.index}`}
+                href={`/api/message?account=${encodeURIComponent(msg.account)}&uid=${msg.uid}&part=${a.index}${sent ? "&box=sent" : ""}`}
                 download={a.filename}
                 className="flex items-center gap-2 bg-[#f7ecc9] text-[#2a1c0e] border-2 border-[#8a6d3b] px-3 py-2 text-sm hover:bg-[#fff5d6]"
               >
@@ -49,7 +56,11 @@ export function MessageReader({
             ))}
           </div>
         )}
-        {ctx ? (
+        {sent ? (
+          <div className="flex gap-3 mt-5">
+            <button className="btn-pixel ghost flex-1" onClick={onClose}>Fermer</button>
+          </div>
+        ) : ctx ? (
           <div className="flex flex-col gap-3 mt-5">
             {improveText !== null ? (
               <>

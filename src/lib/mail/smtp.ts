@@ -1,6 +1,6 @@
 import nodemailer from "nodemailer";
 import type { MailAccount } from "./accounts";
-import { getDraftRaw, moveDraft } from "./imap";
+import { appendSent, getDraftRaw, moveDraft } from "./imap";
 
 // Timeouts bornés : un SMTP qui pend ne doit pas faire tuer la fonction à
 // maxDuration=60s en ayant déjà envoyé le mail (double envoi au retry).
@@ -76,10 +76,15 @@ export async function sendDraft(acc: MailAccount, uid: number): Promise<{ to: st
   if (!draft) throw new Error("Draft not found");
   if (draft.envelopeTo.length === 0) throw new Error("Draft has no recipient");
 
+  const raw = stripOutboundHeaders(draft.raw);
   await transport(acc).sendMail({
     envelope: { from: acc.smtp.from, to: draft.envelopeTo },
-    raw: stripOutboundHeaders(draft.raw),
+    raw,
   });
+  // Copie dans les envoyés — meilleur effort, comme le déplacement du
+  // brouillon : le mail est déjà parti, un échec IMAP ne doit pas faire
+  // croire à un échec d'envoi (risque de double envoi au retry).
+  await appendSent(acc, raw).catch(() => {});
   const moved = await moveDraft(acc, uid).then(() => true, () => false);
   return { to: draft.to || draft.envelopeTo.join(", "), subject: draft.subject, moved };
 }

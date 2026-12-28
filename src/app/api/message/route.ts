@@ -18,6 +18,9 @@ export async function GET(req: Request) {
     return NextResponse.json({ error: "invalid part" }, { status: 400 });
   }
   const part = partRaw === null ? NaN : Number(partRaw);
+  const box = url.searchParams.get("box") ?? "";
+  if (box !== "" && box !== "sent") return NextResponse.json({ error: "invalid box" }, { status: 400 });
+  const sent = box === "sent";
   const to = url.searchParams.get("to") ?? "";
   const subject = url.searchParams.get("subject") ?? "";
   if (!isKnownAccount(account) || (!isUid(uid) && !(to && subject))) {
@@ -27,7 +30,7 @@ export async function GET(req: Request) {
     const acc = getAccount(account);
     if (Number.isInteger(part)) {
       if (!isUid(uid)) return NextResponse.json({ error: "uid required for attachments" }, { status: 400 });
-      const att = await getAttachment(acc, uid, part);
+      const att = await getAttachment(acc, uid, part, sent);
       if (!att) return NextResponse.json({ error: "not found" }, { status: 404 });
       if (att.truncated) return NextResponse.json({ error: "pièce jointe trop volumineuse" }, { status: 413 });
       // filename* UTF-8 + nosniff : le content-type vient de l'expéditeur.
@@ -41,7 +44,7 @@ export async function GET(req: Request) {
       });
     }
     const msg = isUid(uid)
-      ? await getMessage(acc, uid)
+      ? await getMessage(acc, uid, sent)
       : await findOriginalMessage(acc, to.slice(0, 500), subject.slice(0, 500));
     if (!msg) return NextResponse.json({ error: "not found" }, { status: 404 });
     return NextResponse.json(msg);

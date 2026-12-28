@@ -76,6 +76,9 @@ export default function Game() {
   const [inboxOf, setInboxOf] = useState<string | null>(null);
   const [inboxOrder, setInboxOrder] = useState<Record<string, number[]>>({});
   const [trash, setTrash] = useState<InboxItem[] | null>(null);
+  const [sent, setSent] = useState<InboxItem[] | null>(null);
+  /** La missive lue vient des ENVOYÉES — lecture seule, pas de forge. */
+  const [readingSent, setReadingSent] = useState(false);
   const [readingMsg, setReadingMsg] = useState<MsgBody | null>(null);
   const [openingMsg, setOpeningMsg] = useState(false);
   const [readingCtx, setReadingCtx] = useState<Draft | null>(null);
@@ -400,6 +403,29 @@ export default function Game() {
     else say("Potence illisible", IconSkull);
   }
 
+  // Envoyées = registre des missives parties (chargé à la demande, pas caché).
+  async function loadSent(accountId: string) {
+    setSent(null);
+    const r = await fetch(`/api/sent?account=${accountId}`);
+    if (r.ok) setSent((await r.json()).items ?? []);
+    else say("Registre illisible", IconSkull);
+  }
+
+  async function openSent(m: InboxItem) {
+    setOpeningMsg(true);
+    try {
+      const r = await fetch(`/api/message?account=${m.account}&uid=${m.uid}&box=sent`);
+      if (r.ok) {
+        setReadingCtx(null);
+        setImproveText(null);
+        setReadingSent(true);
+        setReadingMsg(await r.json());
+      } else say("Parchemin illisible", IconSkull);
+    } finally {
+      setOpeningMsg(false);
+    }
+  }
+
   async function trashAction(m: InboxItem, action: "restore" | "purge") {
     if (busy) return;
     setBusy(`trash:${m.uid}`);
@@ -461,6 +487,7 @@ export default function Game() {
     setReadingMsg(null);
     setReadingCtx(null);
     setImproveText(null);
+    setReadingSent(false);
   }
 
   async function msgAction(m: InboxItem, action: "generate" | "mute" | "delete" | "deleteAll" | "deleteAllGo" | "unmute") {
@@ -874,16 +901,19 @@ export default function Game() {
             polling={pollingId === inbox.id}
             muted={muted}
             trash={trash}
+            sent={sent}
             busy={!!busy}
             refreshing={loading}
             onRefresh={() => { void refresh({ fresh: true }); if (inbox.manual) void pollAccount(inbox.id); }}
-            onClose={() => { setInboxOf(null); setTrash(null); }}
+            onClose={() => { setInboxOf(null); setTrash(null); setSent(null); }}
             onOpen={(m) => void readMsg(m)}
             onReorder={(next) => inboxReorder(inbox.id, next)}
             onAction={(m, action) => void msgAction(m, action)}
             onLoadTrash={() => void loadTrash(inbox.id)}
             onTrashAction={(m, action) => void trashAction(m, action)}
             onPurgeTrash={purgeTrashAll}
+            onLoadSent={() => void loadSent(inbox.id)}
+            onOpenSent={(m) => void openSent(m)}
             onLogout={lock}
           />
         )}
@@ -901,6 +931,7 @@ export default function Game() {
         {readingMsg && (
           <MessageReader
             msg={readingMsg}
+            sent={readingSent}
             ctx={readingCtx}
             improveText={improveText}
             busy={!!busy}

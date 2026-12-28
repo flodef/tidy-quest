@@ -162,6 +162,10 @@ export async function trashMailbox(client: ImapFlow): Promise<string> {
   return (await findMailbox(client, "\\Trash", ["Trash", "Corbeille", "INBOX.Trash", "INBOX.INBOX.Trash"])) ?? "Trash";
 }
 
+export async function sentMailbox(client: ImapFlow): Promise<string> {
+  return (await findMailbox(client, "\\Sent", ["Sent", "Sent Messages", "Envoyés", "INBOX.Sent", "INBOX.INBOX.Sent"])) ?? "Sent";
+}
+
 // --- Sanitisation HTML des mails (XSS + pixels-espions) ---
 
 const SANITIZE_BASE: sanitizeHtml.IOptions = {
@@ -284,7 +288,7 @@ async function listDraftsOn(client: ImapFlow, acc: MailAccount): Promise<DraftSu
     const out: DraftSummary[] = [];
     for await (const msg of client.fetch("1:*", { envelope: true, headers: [AI_HEADER, AI_HEADER_LEGACY] }, { uid: true })) {
       const env = msg.envelope;
-      const to = (env?.to ?? []).map((a) => a.address ?? a.name ?? "").filter(Boolean).join(", ");
+      const to = (env?.to ?? []).map((a) => a.address || a.name || "").filter(Boolean).join(", ");
       out.push({
         account: acc.id,
         mailbox: box,
@@ -493,7 +497,12 @@ interface InboxStats {
 
 interface EnvelopeMsg {
   uid: number;
-  envelope?: { from?: { address?: string; name?: string }[]; subject?: string; date?: Date | string };
+  envelope?: {
+    from?: { address?: string; name?: string }[];
+    to?: { address?: string; name?: string }[];
+    subject?: string;
+    date?: Date | string;
+  };
   flags?: Set<string>;
   bodyStructure?: MessageStructureObject;
 }
@@ -503,7 +512,7 @@ function envToItem(acc: MailAccount, msg: EnvelopeMsg): InboxItem {
   return {
     account: acc.id,
     uid: msg.uid,
-    from: (env?.from ?? []).map((a) => a.name ?? a.address ?? "").filter(Boolean).join(", "),
+    from: (env?.from ?? []).map((a) => a.name || a.address || "").filter(Boolean).join(", "),
     fromEmail: (env?.from?.[0]?.address ?? "").toLowerCase(),
     subject: env?.subject ?? "(sans sujet)",
     date: iso(env?.date),
@@ -575,9 +584,9 @@ export async function fetchAccount(acc: MailAccount, mutedSenders: string[] = []
   }));
 }
 
-export async function getMessage(acc: MailAccount, uid: number): Promise<InboxFull | null> {
+export async function getMessage(acc: MailAccount, uid: number, sent = false): Promise<InboxFull | null> {
   return withClient(acc, async (client) => {
-    const lock = await client.getMailboxLock("INBOX");
+    const lock = await client.getMailboxLock(sent ? await sentMailbox(client) : "INBOX");
     try {
       const f = await fetchParsed(client, uid);
       if (!f) return null;
@@ -610,9 +619,10 @@ export async function getAttachment(
   acc: MailAccount,
   uid: number,
   index: number,
+  sent = false,
 ): Promise<{ filename: string; contentType: string; content: Buffer; truncated?: boolean } | null> {
   return withClient(acc, async (client) => {
-    const lock = await client.getMailboxLock("INBOX");
+    const lock = await client.getMailboxLock(sent ? await sentMailbox(client) : "INBOX");
     try {
       const msg = await client.fetchOne(String(uid), { bodyStructure: true }, { uid: true });
       if (!msg) return null;
@@ -674,6 +684,51 @@ async function listTrashOn(client: ImapFlow, acc: MailAccount): Promise<InboxIte
 
 export async function listTrash(acc: MailAccount): Promise<InboxItem[]> {
   return withClient(acc, (client) => listTrashOn(client, acc));
+}
+
+// Les 30 dernières missives ENVOYÉES. Le résumé réutilise InboxItem en
+// inversant la perspective : `from`/`fromEmail` portent le DESTINATAIRE
+// (le correspondant utile à l'affichage — l'expéditeur est toujours soi).
+function envToSentItem(acc: MailAccount, msg: EnvelopeMsg): InboxItem {
+  const item = envToItem(acc, msg);
+  const env = msg.envelope;
+  item.from = (env?.to ?? []).map((a) => a.name || a.address || "").filter(Boolean).join(", ") || "(sans destinataire)";
+  item.fromEmail = (env?.to?.[0]?.address ?? "").toLowerCase();
+  item.unread = false;
+  return item;
+}
+
+async function listSentOn(client: ImapFlow, acc: MailAccount): Promise<InboxItem[]> {
+  const box = await sentMailbox(client);
+  const lock = await client.getMailboxLock(box);
+  try {
+    const status = await client.status(box, { messages: true });
+    const total: number = typeof status === "object" && status ? (status.messages ?? 0) : 0;
+    const out: InboxItem[] = [];
+    if (total > 0) {
+      const range = `${Math.max(1, total - 29)}:*`;
+      for await (const msg of client.fetch(range, FETCH_META, { uid: true })) {
+        out.unshift(envToSentItem(acc, msg));
+      }
+    }
+    return out;
+  } finally {
+    lock.release();
+  }
+}
+
+export async function listSent(acc: MailAccount): Promise<InboxItem[]> {
+  return withClient(acc, (client) => listSentOn(client, acc));
+}
+
+/** Copie la missive partie dans le dossier des envoyés (usage : sendDraft).
+    \Seen : la copie locale n'est pas un « non-lu ». Le MIME brut est celui
+    réellement parti (Date/To/Subject du brouillon préservés). */
+export async function appendSent(acc: MailAccount, raw: Buffer): Promise<void> {
+  await withClient(acc, async (client) => {
+    const box = await sentMailbox(client);
+    await client.append(box, raw, ["\Seen"]);
+  });
 }
 
 export async function restoreTrash(acc: MailAccount, uid: number): Promise<void> {

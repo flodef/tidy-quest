@@ -7,6 +7,7 @@ import {
   IconGripVertical,
   IconLock,
   IconPaperclip,
+  IconSend,
   IconSkull,
   IconTrash,
   IconVolumeOff,
@@ -30,6 +31,7 @@ export default function InboxDrawer({
   items,
   muted,
   trash,
+  sent,
   busy,
   polling,
   refreshing,
@@ -41,6 +43,8 @@ export default function InboxDrawer({
   onLoadTrash,
   onTrashAction,
   onPurgeTrash,
+  onLoadSent,
+  onOpenSent,
   onLogout,
 }: {
   inbox: OverviewAccount;
@@ -48,6 +52,8 @@ export default function InboxDrawer({
   items: InboxItem[];
   muted: MutedEntry[];
   trash: InboxItem[] | null;
+  /** Missives envoyées (from = destinataire — perspective inversée). */
+  sent: InboxItem[] | null;
   busy: boolean;
   /** Relevé manuel en cours (comptes "manual" : pas de polling auto). */
   polling?: boolean;
@@ -60,16 +66,24 @@ export default function InboxDrawer({
   onLoadTrash: () => void;
   onTrashAction: (m: InboxItem, action: TrashAction) => void;
   onPurgeTrash: () => void;
+  onLoadSent: () => void;
+  onOpenSent: (m: InboxItem) => void;
   onLogout: () => void;
 }) {
   const [menuFor, setMenuFor] = useState<number | null>(null);
   const [trashOpen, setTrashOpen] = useState(false);
+  const [sentOpen, setSentOpen] = useState(false);
   const [mutedOpen, setMutedOpen] = useState(false);
   const mutedHere = muted.filter((mm) => mm.account === inbox.id);
 
   const toggleTrash = () => {
     if (!trashOpen) onLoadTrash();
     setTrashOpen((o) => !o);
+  };
+
+  const toggleSent = () => {
+    if (!sentOpen) onLoadSent();
+    setSentOpen((o) => !o);
   };
 
   return (
@@ -141,6 +155,39 @@ export default function InboxDrawer({
         </div>
       )}
       {inbox.error && <div className="text-[var(--ruby)]">Erreur : boîte injoignable.</div>}
+
+      {/* Envoyées : dernières missives parties (lecture seule, tap = ouvrir) */}
+      <div className="mt-3 pt-3 border-t border-[#2a4a2a]">
+        <button
+          className="btn-pixel ghost w-full flex items-center justify-center gap-1.5 !py-1.5 font-pixel text-[7px]"
+          onClick={toggleSent}
+        >
+          <IconChevronDown size={14} className={`transition-transform ${sentOpen ? "rotate-180" : ""}`} />
+          ENVOYÉES
+        </button>
+        {sentOpen && (
+          <div className="flex flex-col gap-1.5 mt-2">
+            {sent === null && <div className="opacity-60 py-2 text-center">On décachette le registre…</div>}
+            {sent !== null && sent.length === 0 && <div className="opacity-60 py-2 text-center">Aucune missive envoyée.</div>}
+            {sent !== null &&
+              sent.map((m) => (
+                <button
+                  key={m.uid}
+                  className="flex items-center gap-3 bg-[var(--shadow)] p-2.5 border border-[#3a5a2a] text-left w-full disabled:opacity-50"
+                  disabled={busy}
+                  onClick={() => onOpenSent(m)}
+                >
+                  <IconSend size={16} className="shrink-0 opacity-50" />
+                  <div className="flex-1 min-w-0">
+                    <div className="truncate text-base leading-tight">→ {m.from} — {m.subject}</div>
+                    <div className="font-pixel text-[6px] opacity-60">{fmtShort(m.date)}</div>
+                  </div>
+                  {m.hasAttachment && <IconPaperclip size={14} className="shrink-0 opacity-60" />}
+                </button>
+              ))}
+          </div>
+        )}
+      </div>
 
       {/* Potence : corbeille IMAP du compte (voir / ressusciter / purger) */}
       <div className="mt-3 pt-3 border-t border-[#2a4a2a]">
